@@ -445,3 +445,71 @@ class TestTree:
         assert response.status_code == 200
         # Должно быть сообщение о том что страниц нет
         assert "Страниц пока нет".encode("utf-8") in response.content
+
+
+class TestTagFilter:
+    """Тесты фильтрации страниц по тегу."""
+
+    @pytest.mark.asyncio
+    async def test_filter_by_tag(self, client: AsyncClient):
+        """Фильтрация по тегу показывает только страницы с этим тегом."""
+        await client.post("/pages/new", data={
+            "path": "/python-page",
+            "title": "Python Page",
+            "content": "Python content",
+            "tags": "python",
+        })
+        await client.post("/pages/new", data={
+            "path": "/js-page",
+            "title": "JS Page",
+            "content": "JS content",
+            "tags": "javascript",
+        })
+        await client.post("/pages/new", data={
+            "path": "/no-tags",
+            "title": "No Tags",
+            "content": "No tags content",
+        })
+
+        # Фильтруем по тегу python
+        response = await client.get("/pages?tag=python")
+        assert response.status_code == 200
+        assert b"Python Page" in response.content
+        assert b"JS Page" not in response.content
+        assert b"No Tags" not in response.content
+
+    @pytest.mark.asyncio
+    async def test_filter_empty_shows_all(self, client: AsyncClient):
+        """Без параметра tag показываются все страницы."""
+        await client.post("/pages/new", data={
+            "path": "/page-a",
+            "title": "Page A",
+            "content": "A",
+            "tags": "tag1",
+        })
+        await client.post("/pages/new", data={
+            "path": "/page-b",
+            "title": "Page B",
+            "content": "B",
+            "tags": "tag2",
+        })
+
+        response = await client.get("/pages")
+        assert response.status_code == 200
+        assert b"Page A" in response.content
+        assert b"Page B" in response.content
+
+    @pytest.mark.asyncio
+    async def test_filter_by_tag_from_tags_page(self, client: AsyncClient):
+        """Переход по тегу из /pages/tags работает корректно."""
+        await client.post("/pages/new", data={
+            "path": "/wiki-page",
+            "title": "Wiki Page",
+            "content": "Wiki content",
+            "tags": "wiki",
+        })
+
+        # Переходим по тегу из списка тегов
+        response = await client.get("/pages?tag=wiki")
+        assert response.status_code == 200
+        assert b"Wiki Page" in response.content

@@ -3,7 +3,7 @@ import sqlite3
 import markdown
 import nh3
 from datetime import datetime, timezone
-from fastapi import APIRouter, Form, HTTPException, Request, status
+from fastapi import APIRouter, Form, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 
 from app.database import get_connection
@@ -144,20 +144,36 @@ def build_tree(pages: list[dict]) -> list[dict]:
 # --- Роуты ---
 
 @router.get("/")
-async def list_pages(request: Request):
-    """Отображает список всех страниц."""
+async def list_pages(request: Request, tag: str = Query(default="")):
+    """
+    Отображает список всех страниц.
+    Опциональная фильтрация по тегу через query-параметр ?tag=...
+    """
     connection = get_connection()
     try:
-        cursor = connection.execute(
-            "SELECT path, title, created_at, updated_at FROM pages ORDER BY path ASC"
-        )
+        if tag and tag.strip():
+            # Фильтрация по тегу: JOIN pages + page_tags + tags
+            cursor = connection.execute(
+                """SELECT DISTINCT p.path, p.title, p.created_at, p.updated_at
+                   FROM pages p
+                   JOIN page_tags pt ON p.id = pt.page_id
+                   JOIN tags t ON pt.tag_id = t.id
+                   WHERE t.name = ?
+                   ORDER BY p.path ASC""",
+                (tag.strip(),),
+            )
+        else:
+            # Все страницы
+            cursor = connection.execute(
+                "SELECT path, title, created_at, updated_at FROM pages ORDER BY path ASC"
+            )
         pages = [dict(row) for row in cursor.fetchall()]
     finally:
         connection.close()
 
     return request.app.state.templates.TemplateResponse(
         "index.html",
-        {"request": request, "pages": pages}
+        {"request": request, "pages": pages, "current_tag": tag.strip() if tag.strip() else None}
     )
 
 

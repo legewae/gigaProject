@@ -3,7 +3,14 @@
 {% block title %}MiniWiki — Все страницы{% endblock %}
 
 {% block content %}
-<h1>Все страницы</h1>
+<h1>
+    {% if current_tag %}
+    Страницы с тегом "{{ current_tag }}"
+    <a href="/pages" style="font-size: 0.8em; color: #666;">[сбросить]</a>
+    {% else %}
+    Все страницы
+    {% endif %}
+</h1>
 {% if pages %}
 <table>
     <thead>

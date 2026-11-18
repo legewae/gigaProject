@@ -15,6 +15,9 @@
     <label for="content">Содержимое (Markdown):</label><br>
     <textarea id="content" name="content" rows="15" style="width: 100%;" required>{{ page.content }}</textarea><br><br>
 
+    <label for="tags">Теги (через запятую):</label><br>
+    <input type="text" id="tags" name="tags" value="{{ page.tags if page.tags else '' }}"><br><br>
+
     <button type="submit">Сохранить</button>
 </form>
 {% else %}
@@ -27,6 +30,9 @@
 
     <label for="content">Содержимое (Markdown):</label><br>
     <textarea id="content" name="content" rows="15" style="width: 100%;" required></textarea><br><br>
+
+    <label for="tags">Теги (через запятую):</label><br>
+    <input type="text" id="tags" name="tags" value=""><br><br>
 
     <button type="submit">Сохранить</button>
 </form>

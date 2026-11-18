@@ -25,7 +25,34 @@
     <nav>
         <a href="/pages">Все страницы</a>
         <a href="/pages/new">Создать страницу</a>
+        <a href="/search">Поиск</a>
+        <a href="/pages/tags">Теги</a>
     </nav>
+
+    {% macro render_tree(nodes, depth=0) %}
+        {% for node in nodes %}
+        <div style="margin-left: {{ depth * 20 }}px;">
+            {% if node.page %}
+            <a href="/pages{{ node.page.path }}">{{ node.path }}</a>
+            {% else %}
+            <strong>{{ node.path }}</strong>
+            {% endif %}
+            {% if node.children %}
+            <ul>
+                {{ render_tree(node.children, depth + 1) }}
+            </ul>
+            {% endif %}
+        </div>
+        {% endfor %}
+    {% endmacro %}
+
+    {% if pages is defined and pages %}
+    <div style="margin-bottom: 20px;">
+        <h3>Дерево страниц</h3>
+        {{ render_tree(pages|build_tree) }}
+    </div>
+    {% endif %}
+
     {% block content %}{% endblock %}
 </body>
 </html>

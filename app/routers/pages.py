@@ -41,6 +41,106 @@ def normalize_path(raw_path: str) -> str:
     return normalized
 
 
+def _save_page_tags(connection: sqlite3.Connection, page_id: int, tags_str: str) -> None:
+    """
+    Сохраняет теги для страницы.
+    1. Удаляет все старые связи page_tags для этой страницы.
+    2. Парсит tags_str по запятой.
+    3. Создаёт теги (ON CONFLICT DO NOTHING).
+    4. Создаёт связи page_tags.
+    5. Удаляет неиспользуемые теги из таблицы tags.
+    """
+    # Удаляем все старые связи
+    connection.execute(
+        "DELETE FROM page_tags WHERE page_id = ?",
+        (page_id,),
+    )
+
+    if not tags_str or not tags_str.strip():
+        # Удаляем неиспользуемые теги
+        connection.execute(
+            """DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM page_tags)"""
+        )
+        connection.commit()
+        return
+
+    tag_names = [t.strip() for t in tags_str.split(",") if t.strip()]
+    for tag_name in tag_names:
+        # Создаём тег, если не существует
+        connection.execute(
+            """INSERT INTO tags (name) VALUES (?)
+               ON CONFLICT(name) DO NOTHING""",
+            (tag_name,),
+        )
+        # Получаем id тега
+        cursor = connection.execute(
+            "SELECT id FROM tags WHERE name = ?", (tag_name,)
+        )
+        tag_row = cursor.fetchone()
+        tag_id = tag_row["id"]
+        # Создаём связь
+        connection.execute(
+            """INSERT OR IGNORE INTO page_tags (page_id, tag_id)
+               VALUES (?, ?)""",
+            (page_id, tag_id),
+        )
+
+    # Удаляем неиспользуемые теги
+    connection.execute(
+        """DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM page_tags)"""
+    )
+    connection.commit()
+
+
+def get_page_tags(connection: sqlite3.Connection, page_id: int) -> list[str]:
+    """
+    Возвращает список имён тегов для страницы по page_id.
+    """
+    cursor = connection.execute(
+        """SELECT t.name FROM tags t
+           JOIN page_tags pt ON t.id = pt.tag_id
+           WHERE pt.page_id = ?
+           ORDER BY t.name ASC""",
+        (page_id,),
+    )
+    return [row["name"] for row in cursor.fetchall()]
+
+
+def build_tree(pages: list[dict]) -> list[dict]:
+    """
+    Строит дерево навигации из плоского списка страниц.
+    Каждый узел: {path: str, page: dict|None, children: list}
+    Промежуточные сегменты создаются всегда, даже если страницы с таким path нет.
+    Узел без страницы рендерится как папка (без ссылки).
+    """
+    tree: dict = {}
+
+    for page in pages:
+        path = page["path"]
+        parts = [p for p in path.split("/") if p]  # убираем пустые части
+        current = tree
+        for part in parts:
+            if part not in current:
+                current[part] = {"_page": None, "_children": {}}
+            current = current[part]
+        # Если это реальная страница, сохраняем данные
+        current["_page"] = page
+
+    def _dict_to_list(d: dict) -> list[dict]:
+        result = []
+        for key in sorted(d.keys()):
+            node = d[key]
+            entry: dict = {
+                "path": key,
+                "page": node["_page"],
+                "children": _dict_to_list(node["_children"]),
+            }
+            result.append(entry)
+        return result
+
+    return _dict_to_list(tree)
+
+
 # --- Роуты ---
 
 @router.get("/")
@@ -80,6 +180,7 @@ async def create_page(
     path: str = Form(...),
     title: str = Form(...),
     content: str = Form(...),
+    tags: str = Form(default=""),
 ):
     """Создаёт новую страницу. Контент сохраняется как сырой Markdown."""
     # Нормализуем путь: добавляем ведущий слэш, убираем trailing слэш
@@ -94,6 +195,12 @@ async def create_page(
             (path, title, content, now_iso(), now_iso()),
         )
         connection.commit()
+
+        # Получаем id созданной страницы
+        page_id = connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+        # Сохраняем теги
+        _save_page_tags(connection, page_id, tags)
     except sqlite3.IntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -148,6 +255,7 @@ async def update_page(
     new_path: str = Form(...),
     title: str = Form(...),
     content: str = Form(...),
+    tags: str = Form(default=""),
 ):
     """Обновляет существующую страницу. Контент сохраняется как сырой Markdown."""
     path = normalize_path(path)
@@ -173,6 +281,15 @@ async def update_page(
             (new_path, title, content, now_iso(), path),
         )
         connection.commit()
+
+        # Получаем id страницы (по новому пути)
+        cursor = connection.execute(
+            "SELECT id FROM pages WHERE path = ?", (new_path,)
+        )
+        page_id = cursor.fetchone()["id"]
+
+        # Обновляем теги
+        _save_page_tags(connection, page_id, tags)
     except sqlite3.IntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -216,6 +333,91 @@ async def delete_page(request: Request, path: str):
     )
 
 
+@router.get("/tags")
+async def list_tags(request: Request):
+    """Отображает список всех тегов с количеством страниц."""
+    connection = get_connection()
+    try:
+        cursor = connection.execute(
+            """SELECT t.id, t.name,
+                      COUNT(pt.page_id) AS page_count
+               FROM tags t
+               LEFT JOIN page_tags pt ON t.id = pt.tag_id
+               GROUP BY t.id
+               ORDER BY t.name ASC"""
+        )
+        tags = [dict(row) for row in cursor.fetchall()]
+    finally:
+        connection.close()
+
+    return request.app.state.templates.TemplateResponse(
+        "tags.html",
+        {"request": request, "tags": tags}
+    )
+
+
+@router.post("/tags/{tag_name}")
+async def add_tag_to_page(
+    request: Request,
+    tag_name: str,
+    page_path: str = Form(default="")
+):
+    """
+    Добавляет страницу к тегу. Тег создаётся, если не существует.
+    page_path передаётся как скрытое поле в форме.
+    """
+    tag = tag_name.strip()
+    if not tag:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Имя тега не может быть пустым"
+        )
+
+    page_path = normalize_path(page_path)
+
+    connection = get_connection()
+    try:
+        # Создаём тег, если не существует
+        connection.execute(
+            """INSERT INTO tags (name) VALUES (?)
+               ON CONFLICT(name) DO NOTHING""",
+            (tag,),
+        )
+        # Получаем id тега
+        cursor = connection.execute(
+            "SELECT id FROM tags WHERE name = ?", (tag,)
+        )
+        tag_row = cursor.fetchone()
+        tag_id = tag_row["id"]
+
+        # Проверяем что страница существует
+        cursor = connection.execute(
+            "SELECT id FROM pages WHERE path = ?", (page_path,)
+        )
+        page_row = cursor.fetchone()
+        if page_row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Страница не найдена"
+            )
+        page_id = page_row["id"]
+
+        # Связываем страницу с тегом (игнорируем дубликаты)
+        connection.execute(
+            """INSERT OR IGNORE INTO page_tags (page_id, tag_id)
+               VALUES (?, ?)""",
+            (page_id, tag_id),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    return RedirectResponse(
+        url=f"/pages{page_path}",
+        status_code=status.HTTP_303_SEE_OTHER
+    )
+
+
 @router.get("/{path:path}")
 async def view_page(request: Request, path: str):
     """Отображает страницу по полному пути (включая иерархические).
@@ -229,18 +431,22 @@ async def view_page(request: Request, path: str):
             (path,),
         )
         page = cursor.fetchone()
+
+        if page is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Страница не найдена"
+            )
+
+        page_dict = dict(page)
+        # Рендерим Markdown в HTML с XSS-очисткой
+        page_dict["content"] = render_markdown(page_dict["content"])
+
+        # Загружаем теги страницы
+        page_id = page_dict["id"]
+        page_dict["tags"] = get_page_tags(connection, page_id)
     finally:
         connection.close()
-
-    if page is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Страница не найдена"
-        )
-
-    page_dict = dict(page)
-    # Рендерим Markdown в HTML с XSS-очисткой
-    page_dict["content"] = render_markdown(page_dict["content"])
 
     return request.app.state.templates.TemplateResponse(
         "page.html",

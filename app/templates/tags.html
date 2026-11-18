@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Теги — MiniWiki{% endblock %}
+
+{% block content %}
+<h1>Теги</h1>
+{% if tags %}
+<table>
+    <thead>
+        <tr>
+            <th>Тег</th>
+            <th>Страниц</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for tag in tags %}
+        <tr>
+            <td>{{ tag.name }}</td>
+            <td>{{ tag.page_count }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>Тегов пока нет.</p>
+{% endif %}
+{% endblock %}

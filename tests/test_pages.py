@@ -285,3 +285,163 @@ def hello():
         # Fenced code blocks должны рендериться в <pre><code>
         assert "<pre" in response.text
         assert "<code" in response.text
+
+
+class TestSearch:
+    """Тесты поиска по страницам."""
+
+    @pytest.mark.asyncio
+    async def test_search_by_title(self, client: AsyncClient):
+        """Поиск по заголовку находит страницу."""
+        await client.post("/pages/new", data={
+            "path": "/search-title-test",
+            "title": "Search Title Test",
+            "content": "Some content",
+        })
+        response = await client.get("/search?q=Search+Title")
+        assert response.status_code == 200
+        assert b"Search Title Test" in response.content
+
+    @pytest.mark.asyncio
+    async def test_search_by_content(self, client: AsyncClient):
+        """Поиск по содержимому находит страницу."""
+        await client.post("/pages/new", data={
+            "path": "/search-content-test",
+            "title": "Content Test Page",
+            "content": "This page has searchable content inside",
+        })
+        response = await client.get("/search?q=searchable+content")
+        assert response.status_code == 200
+        assert b"Content Test Page" in response.content
+
+    @pytest.mark.asyncio
+    async def test_search_empty_query(self, client: AsyncClient):
+        """Пустой поисковый запрос возвращает 200 и пустой результат, не 500."""
+        response = await client.get("/search?q=")
+        assert response.status_code == 200
+        # Проверяем что нет ошибок и страница загружена
+        assert "Поиск".encode("utf-8") in response.content
+
+    @pytest.mark.asyncio
+    async def test_search_no_results(self, client: AsyncClient):
+        """Поиск по несуществующему термину возвращает 200 и сообщение о пустом результате."""
+        response = await client.get("/search?q=zzzznonexistentzzzz")
+        assert response.status_code == 200
+        # Проверяем что нет ошибок и страница загружена
+        assert "Поиск".encode("utf-8") in response.content
+
+
+class TestTags:
+    """Тесты работы с тегами."""
+
+    @pytest.mark.asyncio
+    async def test_create_page_with_tags(self, client: AsyncClient):
+        """Создание страницы с тегами сохраняет теги в БД."""
+        response = await client.post("/pages/new", data={
+            "path": "/tagged-page",
+            "title": "Tagged Page",
+            "content": "Page with tags",
+            "tags": "python, wiki, test",
+        })
+        assert response.status_code == 200
+
+        # Проверяем, что страница существует и теги отображаются
+        response = await client.get("/pages/tagged-page")
+        assert response.status_code == 200
+        assert b"python" in response.content
+        assert b"wiki" in response.content
+        assert b"test" in response.content
+
+    @pytest.mark.asyncio
+    async def test_list_tags(self, client: AsyncClient):
+        """Список тегов отображается корректно."""
+        await client.post("/pages/new", data={
+            "path": "/tag-list-test",
+            "title": "Tag List Test",
+            "content": "Content",
+            "tags": "alpha, beta",
+        })
+        response = await client.get("/pages/tags")
+        assert response.status_code == 200
+        assert b"alpha" in response.content
+        assert b"beta" in response.content
+
+    @pytest.mark.asyncio
+    async def test_update_page_tags(self, client: AsyncClient):
+        """Изменение тегов страницы обновляет связи в БД, старые удаляются."""
+        # Создаём страницу с тегами
+        await client.post("/pages/new", data={
+            "path": "/tag-update-test",
+            "title": "Tag Update",
+            "content": "Original",
+            "tags": "old-tag",
+        })
+        # Обновляем страницу с новыми тегами
+        response = await client.post("/pages/tag-update-test/edit", data={
+            "new_path": "/tag-update-test",
+            "title": "Tag Update",
+            "content": "Updated",
+            "tags": "new-tag",
+        })
+        assert response.status_code == 200
+
+        # Проверяем, что новые теги отображаются
+        response = await client.get("/pages/tag-update-test")
+        assert response.status_code == 200
+        assert b"new-tag" in response.content
+        assert b"old-tag" not in response.content
+
+        # Проверяем что удалённый тег исчез из GET /pages/tags
+        response = await client.get("/pages/tags")
+        assert response.status_code == 200
+        assert b"old-tag" not in response.content
+        assert b"new-tag" in response.content
+
+
+class TestTree:
+    """Тесты дерева навигации."""
+
+    @pytest.mark.asyncio
+    async def test_tree_shows_hierarchy(self, client: AsyncClient):
+        """Дерево навигации отображает иерархию страниц."""
+        await client.post("/pages/new", data={
+            "path": "/docs",
+            "title": "Docs Root",
+            "content": "Root",
+        })
+        await client.post("/pages/new", data={
+            "path": "/docs/nlp",
+            "title": "NLP Docs",
+            "content": "NLP",
+        })
+        await client.post("/pages/new", data={
+            "path": "/docs/nlp/api",
+            "title": "NLP API",
+            "content": "API",
+        })
+        response = await client.get("/pages")
+        assert response.status_code == 200
+        # Дерево должно содержать все пути
+        assert b"/docs" in response.content
+        assert b"/docs/nlp" in response.content
+        assert b"/docs/nlp/api" in response.content
+
+    @pytest.mark.asyncio
+    async def test_tree_single_page(self, client: AsyncClient):
+        """Одна страница отображается без вложенности."""
+        await client.post("/pages/new", data={
+            "path": "/single",
+            "title": "Single Page",
+            "content": "Content",
+        })
+        response = await client.get("/pages")
+        assert response.status_code == 200
+        assert b"/single" in response.content
+
+    @pytest.mark.asyncio
+    async def test_tree_empty(self, client: AsyncClient):
+        """Нет страниц — дерево пустое, без ошибок."""
+        response = await client.get("/pages")
+        assert response.status_code == 200
+        # Должно быть сообщение о том что страниц нет
+        assert "Страниц пока нет".encode("utf-8") in response.content

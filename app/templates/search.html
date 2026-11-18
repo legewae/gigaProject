@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Поиск — MiniWiki{% endblock %}
+
+{% block content %}
+<h1>Поиск</h1>
+<form method="get" action="/search" style="margin-bottom: 20px;">
+    <input type="text" name="q" value="{{ query }}" placeholder="Введите запрос..." style="width: 100%; padding: 8px; box-sizing: border-box;">
+    <button type="submit" style="margin-top: 8px;">Найти</button>
+</form>
+
+{% if query and query.strip() %}
+    {% if pages %}
+    <p>Найдено страниц: {{ pages|length }}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Путь</th>
+                <th>Заголовок</th>
+                <th>Обновлена</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for page in pages %}
+            <tr>
+                <td><a href="/pages{{ page.path }}">{{ page.path }}</a></td>
+                <td>{{ page.title }}</td>
+                <td>{{ page.updated_at|format_datetime }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>По запросу «{{ query }}» ничего не найдено.</p>
+    {% endif %}
+{% endif %}
+{% endblock %}

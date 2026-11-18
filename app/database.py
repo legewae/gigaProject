@@ -32,6 +32,25 @@ CREATE TABLE IF NOT EXISTS pages (
 );
 """
 
+# SQL для создания таблицы tags
+CREATE_TAGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL
+);
+"""
+
+# SQL для создания таблицы page_tags (многие-ко-многим)
+CREATE_PAGE_TAGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS page_tags (
+    page_id INTEGER NOT NULL,
+    tag_id INTEGER NOT NULL,
+    PRIMARY KEY (page_id, tag_id),
+    FOREIGN KEY (page_id) REFERENCES pages(id),
+    FOREIGN KEY (tag_id) REFERENCES tags(id)
+);
+"""
+
 
 def get_connection() -> sqlite3.Connection:
     """
@@ -47,12 +66,14 @@ def get_connection() -> sqlite3.Connection:
 
 def init_db() -> None:
     """
-    Инициализирует базу данных: создаёт таблицу pages, если она не существует.
+    Инициализирует базу данных: создаёт таблицы pages, tags, page_tags, если они не существуют.
     Вызывается один раз при запуске приложения.
     """
     connection = get_connection()
     try:
         connection.execute(CREATE_PAGES_TABLE_SQL)
+        connection.execute(CREATE_TAGS_TABLE_SQL)
+        connection.execute(CREATE_PAGE_TAGS_TABLE_SQL)
         connection.commit()
     finally:
         connection.close()

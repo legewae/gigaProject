@@ -92,6 +92,23 @@ async def health():
     return {"status": "ok"}
 
 
+@app.get("/test")
+async def test_endpoint(request: Request):
+    """
+    Проверочный (smoke) эндпоинт для демонстрации навыка.
+    Не входит в MVP, нужен только для проверки работы API.
+    Требуется авторизация (как у /pages).
+    """
+    from app.auth import get_current_user
+    from fastapi.responses import RedirectResponse
+
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    return {"status": "ok", "endpoint": "test"}
+
+
 @app.get("/")
 async def root():
     """Перенаправление на список страниц."""

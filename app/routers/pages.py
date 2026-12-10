@@ -448,11 +448,24 @@ async def delete_page(request: Request, path: str):
     connection = get_connection()
     try:
         cursor = connection.execute(
-            "DELETE FROM pages WHERE path = ?",
+            "SELECT id FROM pages WHERE path = ?",
             (path,),
         )
-        connection.commit()
-        deleted = cursor.rowcount > 0
+        page = cursor.fetchone()
+        if page is None:
+            deleted = False
+        else:
+            page_id = page["id"]
+            # Сначала связи: FK в SQLite не включены по умолчанию
+            connection.execute(
+                "DELETE FROM page_tags WHERE page_id = ?", (page_id,)
+            )
+            connection.execute("DELETE FROM pages WHERE id = ?", (page_id,))
+            connection.execute(
+                "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM page_tags)"
+            )
+            connection.commit()
+            deleted = True
     finally:
         connection.close()
 
@@ -497,9 +510,10 @@ async def list_tags(request: Request):
         else:
             cursor = connection.execute(
                 """SELECT t.id, t.name,
-                          COUNT(pt.page_id) AS page_count
+                          COUNT(DISTINCT p.id) AS page_count
                    FROM tags t
                    LEFT JOIN page_tags pt ON t.id = pt.tag_id
+                   LEFT JOIN pages p ON p.id = pt.page_id
                    GROUP BY t.id
                    ORDER BY t.name ASC"""
             )

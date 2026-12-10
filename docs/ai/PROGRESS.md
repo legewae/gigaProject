@@ -170,8 +170,8 @@
 - Старые 33 теста используют `auth_client` — backward compatibility
 - CSRF для MVP пропущен — cookie с `samesite="Lax"` даёт базовую защиту
 
-## Тесты (95 passed)
-- `test_pages.py` (44): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown, теги reader, `build_tree`.
+## Тесты (97 passed)
+- `test_pages.py` (46): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown, теги reader, `build_tree`, очистка связей.
 - `test_auth.py` (33): логин, логаут, регистрация, роли, admin из окружения, reader UI.
 - `test_users.py` (11): доступ, сортировка, смена роли, удаление.
 - `test_export.py` (7): структура ZIP, корневой index.md, zip-slip, доступ по ролям.
@@ -252,8 +252,17 @@
 - `docs/ai/PROJECT.MD` переименован в `PROJECT.md`; структура обновлена под фактические файлы (`auth.py`, `routers/users.py`, `routers/export.py`), убраны несуществующие `crud.py` и `static/`.
 - `docs/API.md`: `GET /pages/new` помечен как admin/editor.
 
+## Теги: счётчик и осиротевшие связи
+- **Симптом:** тег `public` показывал 2 страницы, хотя реально была одна.
+- **Причина:** `page_tags` хранил связь с уже удалённой страницей. SQLite не включает FOREIGN KEY по умолчанию, а `delete_page` удалял только строку `pages`.
+- **Исправление:**
+  - `delete_page` сначала удаляет `page_tags` страницы, затем страницу и неиспользуемые теги;
+  - `init_db()` при старте чистит осиротевшие `page_tags` (несуществующая страница/тег) и неиспользуемые теги;
+  - счётчик тегов считает `COUNT(DISTINCT p.id)` с `JOIN pages`, а не строки `page_tags`.
+- 2 теста: `test_delete_page_cleans_tag_links`, `test_tag_count_ignores_orphan_links`.
+
 ## Результат
-`pytest`: **95 passed** (44 страничных + 33 auth + 11 users + 7 export) — и в глобальном Python, и в `.venv`.
+`pytest`: **97 passed** (46 страничных + 33 auth + 11 users + 7 export) — и в глобальном Python, и в `.venv`.
 
 ## Что дальше
 - Отчёт по нормоконтролю: черновик — `docs/report/REPORT_DRAFT.md`; заполнить титульный лист, оформить по шаблону кафедры, добавить скриншоты, источники и подпись.

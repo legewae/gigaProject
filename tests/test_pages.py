@@ -3,6 +3,7 @@ import re
 import pytest
 from httpx import AsyncClient
 
+from app.database import get_connection
 from app.routers.pages import build_tree
 
 
@@ -219,6 +220,42 @@ class TestPageDelete:
         """Удаление несуществующей страницы возвращает 404."""
         response = await auth_client.post("/pages/nonexistent/delete")
         assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_delete_page_cleans_tag_links(self, auth_client: AsyncClient):
+        """Удаление страницы не оставляет осиротевших page_tags."""
+        await auth_client.post("/pages/new", data={
+            "path": "/delete-tags-test",
+            "title": "Delete Tags",
+            "content": "Content",
+            "tags": "public, temp-tag",
+        })
+
+        connection = get_connection()
+        try:
+            page = connection.execute(
+                "SELECT id FROM pages WHERE path = ?", ("/delete-tags-test",)
+            ).fetchone()
+            page_id = page["id"]
+        finally:
+            connection.close()
+
+        response = await auth_client.post("/pages/delete-tags-test/delete")
+        assert response.status_code == 200
+
+        connection = get_connection()
+        try:
+            links = connection.execute(
+                "SELECT COUNT(*) FROM page_tags WHERE page_id = ?", (page_id,)
+            ).fetchone()[0]
+        finally:
+            connection.close()
+        assert links == 0
+
+        response = await auth_client.get("/pages/tags")
+        assert response.status_code == 200
+        assert "public" not in response.text
+        assert "temp-tag" not in response.text
 
 
 class TestXSS:
@@ -454,6 +491,39 @@ class TestTags:
         assert response.status_code == 200
         assert b"alpha" in response.content
         assert b"beta" in response.content
+
+    @pytest.mark.asyncio
+    async def test_tag_count_ignores_orphan_links(self, auth_client: AsyncClient):
+        """Счётчик тега не учитывает page_tags без существующей страницы."""
+        await auth_client.post("/pages/new", data={
+            "path": "/tag-count-test",
+            "title": "Tag Count",
+            "content": "Content",
+            "tags": "public",
+        })
+
+        connection = get_connection()
+        try:
+            tag = connection.execute(
+                "SELECT id FROM tags WHERE name = ?", ("public",)
+            ).fetchone()
+            # Осиротевшая связь: страницы 999999 нет
+            connection.execute(
+                "INSERT INTO page_tags (page_id, tag_id) VALUES (?, ?)",
+                (999999, tag["id"]),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        response = await auth_client.get("/pages/tags")
+        assert response.status_code == 200
+        match = re.search(
+            r'<a href="/pages\?tag=public">public</a></td>\s*<td>(\d+)</td>',
+            response.text,
+        )
+        assert match is not None
+        assert match.group(1) == "1"
 
     @pytest.mark.asyncio
     async def test_tags_page_shows_current_user(self, auth_client: AsyncClient):

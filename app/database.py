@@ -99,6 +99,17 @@ def init_db() -> None:
         connection.execute(CREATE_PAGE_TAGS_TABLE_SQL)
         connection.execute(CREATE_USERS_TABLE_SQL)
         connection.execute(CREATE_SESSIONS_TABLE_SQL)
+
+        # SQLite не включает FOREIGN KEY по умолчанию, поэтому чистим
+        # осиротевшие связи page_tags и неиспользуемые теги при старте.
+        connection.execute(
+            """DELETE FROM page_tags
+               WHERE page_id NOT IN (SELECT id FROM pages)
+                  OR tag_id NOT IN (SELECT id FROM tags)"""
+        )
+        connection.execute(
+            "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM page_tags)"
+        )
         connection.commit()
     finally:
         connection.close()

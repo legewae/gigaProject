@@ -36,7 +36,7 @@
 | Метод | Путь | Роли | Описание |
 |---|---|---|---|
 | GET | `/pages` | все авторизованные | Список страниц; `?tag=...`; reader — только `public` |
-| GET | `/pages/new` | все авторизованные | Форма создания |
+| GET | `/pages/new` | admin, editor | Форма создания |
 | POST | `/pages/new` | admin, editor | Создать страницу: `path`, `title`, `content`, `tags` |
 | GET | `/pages/{path}/edit` | admin, editor | Форма редактирования |
 | POST | `/pages/{path}/edit` | admin, editor | Обновить: `new_path`, `title`, `content`, `tags` |

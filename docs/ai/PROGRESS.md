@@ -4,7 +4,7 @@
 
 ## Что сделано
 - Создана Docker-конфигурация: `Dockerfile`, `docker-compose.yml`
-- Инициализирован `requirements.txt` с зависимостями: FastAPI, uvicorn, Jinja2, HTMX-стек, тесты
+- Инициализирован `requirements.txt` с зависимостями: FastAPI, uvicorn, Jinja2, python-multipart, markdown, nh3, argon2-cffi, pytest, pytest-asyncio, httpx
 - Создана структура проекта согласно `PROJECT.md`:
   - `app/__init__.py` — Python-пакет
   - `app/main.py` — точка входа FastAPI с эндпоинтом `GET /health`
@@ -12,7 +12,7 @@
 
 ## Архитектурные решения
 - SQLite вместо PostgreSQL для MVP (упрощение локальной разработки и CI)
-- Jinja2 + HTMX вместо React/Vue (согласно `PROJECT.md`, минимизация зависимостей)
+- Jinja2 + минимальный нативный JS (`fetch` для предпросмотра) вместо React/Vue/HTMX — без лишних зависимостей
 - `uvicorn` как ASGI-сервер (совместимость с FastAPI)
 
 ---
@@ -170,14 +170,36 @@
 - Старые 33 теста используют `auth_client` — backward compatibility
 - CSRF для MVP пропущен — cookie с `samesite="Lax"` даёт базовую защиту
 
-## Тесты (92 passed)
-- `test_pages.py` (41): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown, теги reader.
+## Тесты (95 passed)
+- `test_pages.py` (44): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown, теги reader, `build_tree`.
 - `test_auth.py` (33): логин, логаут, регистрация, роли, admin из окружения, reader UI.
 - `test_users.py` (11): доступ, сортировка, смена роли, удаление.
 - `test_export.py` (7): структура ZIP, корневой index.md, zip-slip, доступ по ролям.
 
 ## Исправления после прогона тестов
 - `app/routers/auth.py`: добавлен `import sqlite3` — повторная регистрация username теперь возвращает 409, а не падает с `NameError`.
+
+---
+
+# Сессия: Завершение Спринта 3
+
+## Статус: ✅ ЗАВЕРШЁН
+
+## Итог
+- **95 тестов проходят** (30 старых + 33 новых auth + остальные)
+- Все требования Спринта 3 выполнены:
+  - Аутентификация: регистрация, логин, логаут, cookie-сессии
+  - Пароли хэшируются через argon2
+  - Admin создаётся автоматически при старте
+  - Авторизация: reader/editor/admin с разными правами
+  - Reader видит только страницы с тегом `public`
+  - Интерфейс: показ пользователя, кнопки только для editor/admin
+  - Документация: PROGRESS.md, DECISIONS.md обновлены
+
+## Что дальше
+- Спринт 4: Экспорт всех страниц в `.md` (только для admin)
+- Возможность установки тега public при создании/редактировании страницы
+- Смена пароля, восстановление пароля (отложено)
 - `app/auth.py`: неавторизованный редирект теперь явно 302 (`status.HTTP_302_FOUND`), как зафиксировано в документации; раньше `RedirectResponse` по умолчанию отдавал 307.
 - `app/routers/pages.py`: список страниц объявлен как `@router.get("")` вместо `"/"`; `GET /pages` больше не делает лишний 307 на `/pages/` до проверки авторизации.
 - `tests/test_pages.py`: все обращения `client` заменены на `auth_client` — миграция фикстур была выполнена только в сигнатурах.
@@ -218,10 +240,22 @@
 - 7 тестов в `test_export.py`: структура, содержимое, корневой `index.md`, zip-slip, 302 без сессии, 403 для editor/reader, ссылка в навбаре.
 - **Документация:** добавлены `docs/API.md` (эндпоинты, роли, коды ответов, curl-примеры) и `docs/HARNESS.md` (схема Rules → Skills → контекст → проверки).
 
+## Дерево страниц: исправлена вложенность
+- `build_tree()` складывал дочерние сегменты в тот же словарь, что и `_page`/`_children`, поэтому `_dict_to_list()` видел пустой `_children` и дерево показывало только `docs`.
+- Теперь обход идёт по `node["_children"]`, вложенность `docs → course1 → introduction` отображается.
+- Корневая страница `/` больше не ломает `_dict_to_list()` — она добавляется отдельным узлом.
+- 3 теста: `test_build_tree_nested`, `test_build_tree_intermediate_folder`, `test_build_tree_root_page`.
+
+## Приведение документации к коду
+- Убрано упоминание HTMX: фактически используется Jinja2 + `fetch` для предпросмотра; правило `stack.md` и `DECISIONS.md` обновлены.
+- Удалён неиспользуемый `SECRET_KEY` из `docker-compose.yml`, `.env.example` и README.
+- `docs/ai/PROJECT.MD` переименован в `PROJECT.md`; структура обновлена под фактические файлы (`auth.py`, `routers/users.py`, `routers/export.py`), убраны несуществующие `crud.py` и `static/`.
+- `docs/API.md`: `GET /pages/new` помечен как admin/editor.
+
 ## Результат
-`pytest`: **92 passed** (41 страничных + 33 auth + 11 users + 7 export) — и в глобальном Python, и в `.venv`.
+`pytest`: **95 passed** (44 страничных + 33 auth + 11 users + 7 export) — и в глобальном Python, и в `.venv`.
 
 ## Что дальше
 - Отчёт по нормоконтролю: черновик — `docs/report/REPORT_DRAFT.md`; заполнить титульный лист, оформить по шаблону кафедры, добавить скриншоты, источники и подпись.
-- Скриншоты вызова навыков `add-wiki-endpoint` и `session-handoff` в GigaCode.
+- Скриншот вызова навыка `add-wiki-endpoint` в GigaCode (`session-handoff` уже подтверждён скриншотом `docs/img/session-handoff.png`).
 - При необходимости: смена пароля/восстановление, тег `public` в форме редактирования.

@@ -1,11 +1,11 @@
 # Технологический стек и архитектура
 - **Backend:** Python 3.11+, FastAPI.
 - **База данных:** SQLite. Файл БД должен лежать в `data/miniwiki.db` (папка монтируется через Docker volume).
-- **Frontend:** Jinja2 + HTMX. Не используем vue.js или react, т.к. это лишние зависимости.
+- **Frontend:** Jinja2 + минимальный нативный JS (`fetch` для предпросмотра Markdown). HTMX, Vue и React не используем, чтобы не добавлять зависимости.
 - **Markdown:** библиотека `markdown` + очистка `nh3`.
 - **Тесты:** pytest + httpx. Все тесты лежат в `tests/`.
 - **Структура:**
-    - `app/` — код приложения (main.py, роутеры, модели, шаблоны).
+    - `app/` — код приложения (`main.py`, `auth.py`, `database.py`, `routers/`, `templates/`).
     - `tests/` — тесты.
     - `docs/ai/` — память агента.
 - **Зависимости:** Запрещено добавлять новые библиотеки в `requirements.txt` без предварительной записи обоснования в `docs/ai/DECISIONS.md`.

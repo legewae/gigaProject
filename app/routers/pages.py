@@ -115,17 +115,26 @@ def build_tree(pages: list[dict]) -> list[dict]:
     Узел без страницы рендерится как папка (без ссылки).
     """
     tree: dict = {}
+    root_page = None
 
     for page in pages:
         path = page["path"]
         parts = [p for p in path.split("/") if p]  # убираем пустые части
-        current = tree
+        if not parts:
+            # Корневая страница "/" не является сегментом дерева
+            root_page = page
+            continue
+
+        node = None
+        current_children = tree
         for part in parts:
-            if part not in current:
-                current[part] = {"_page": None, "_children": {}}
-            current = current[part]
+            if part not in current_children:
+                current_children[part] = {"_page": None, "_children": {}}
+            node = current_children[part]
+            current_children = node["_children"]
         # Если это реальная страница, сохраняем данные
-        current["_page"] = page
+        if node is not None:
+            node["_page"] = page
 
     def _dict_to_list(d: dict) -> list[dict]:
         result = []
@@ -139,7 +148,10 @@ def build_tree(pages: list[dict]) -> list[dict]:
             result.append(entry)
         return result
 
-    return _dict_to_list(tree)
+    result = _dict_to_list(tree)
+    if root_page is not None:
+        result.insert(0, {"path": "/", "page": root_page, "children": []})
+    return result
 
 
 # --- Роуты ---

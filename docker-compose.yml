@@ -7,7 +7,6 @@ services:
       - ./app:/app/app
       - data:/app/data
     environment:
-      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-in-prod}
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin}
 

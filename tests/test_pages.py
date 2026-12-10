@@ -3,6 +3,8 @@ import re
 import pytest
 from httpx import AsyncClient
 
+from app.routers.pages import build_tree
+
 
 class TestPageList:
     """Тесты списка страниц."""
@@ -521,6 +523,43 @@ class TestTags:
 
 class TestTree:
     """Тесты дерева навигации."""
+
+    def test_build_tree_nested(self):
+        """build_tree вкладывает дочерние сегменты в children, а не в корень."""
+        pages = [
+            {"path": "/docs"},
+            {"path": "/docs/nlp"},
+            {"path": "/docs/nlp/api"},
+            {"path": "/other"},
+        ]
+        tree = build_tree(pages)
+
+        assert [node["path"] for node in tree] == ["docs", "other"]
+        docs = tree[0]
+        assert docs["page"]["path"] == "/docs"
+        assert [child["path"] for child in docs["children"]] == ["nlp"]
+
+        nlp = docs["children"][0]
+        assert nlp["page"]["path"] == "/docs/nlp"
+        assert [child["path"] for child in nlp["children"]] == ["api"]
+        assert nlp["children"][0]["page"]["path"] == "/docs/nlp/api"
+
+    def test_build_tree_intermediate_folder(self):
+        """Промежуточный узел без страницы остаётся папкой."""
+        tree = build_tree([{"path": "/docs/nlp/api"}])
+
+        docs = tree[0]
+        assert docs["page"] is None
+        assert docs["children"][0]["path"] == "nlp"
+        assert docs["children"][0]["page"] is None
+        assert docs["children"][0]["children"][0]["page"]["path"] == "/docs/nlp/api"
+
+    def test_build_tree_root_page(self):
+        """Корневая страница не ломает построение дерева."""
+        root = {"path": "/"}
+        tree = build_tree([root])
+
+        assert tree == [{"path": "/", "page": root, "children": []}]
 
     @pytest.mark.asyncio
     async def test_tree_shows_hierarchy(self, auth_client: AsyncClient):

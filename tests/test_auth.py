@@ -244,6 +244,46 @@ class TestRolesReader:
         assert response.status_code == 403  # авторизован, но роль reader недостаточна
 
     @pytest.mark.asyncio
+    async def test_reader_cannot_open_create_form(self, reader_client: AsyncClient):
+        """Reader не должен видеть даже форму создания страницы."""
+        response = await reader_client.get("/pages/new")
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_reader_empty_list_message(self, reader_client: AsyncClient):
+        """Без public-страниц reader видит корректное сообщение, а не «Создайте первую»."""
+        response = await reader_client.get("/pages")
+        assert response.status_code == 200
+        assert "Пока нет публичных страниц" in response.text
+        assert "Создайте первую" not in response.text
+        assert 'href="/pages/new"' not in response.text
+
+    @pytest.mark.asyncio
+    async def test_reader_list_only_public(self, reader_client: AsyncClient):
+        """В списке страниц reader видит только public."""
+        from httpx import ASGITransport, AsyncClient
+        from app.main import app
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", follow_redirects=True) as admin:
+            await admin.post("/login", data={"username": "admin", "password": "admin"})
+            await admin.post("/pages/new", data={
+                "path": "/reader-list-public",
+                "title": "Reader List Public",
+                "content": "Public content",
+                "tags": "public",
+            })
+            await admin.post("/pages/new", data={
+                "path": "/reader-list-private",
+                "title": "Reader List Private",
+                "content": "Private content",
+            })
+
+        response = await reader_client.get("/pages")
+        assert response.status_code == 200
+        assert "Reader List Public" in response.text
+        assert "Reader List Private" not in response.text
+
+    @pytest.mark.asyncio
     async def test_reader_search_sees_only_public(self, reader_client: AsyncClient):
         """Reader ищет -> только public страницы в результатах."""
         from httpx import ASGITransport, AsyncClient

@@ -170,9 +170,9 @@
 - Старые 33 теста используют `auth_client` — backward compatibility
 - CSRF для MVP пропущен — cookie с `samesite="Lax"` даёт базовую защиту
 
-## Тесты (88 passed)
-- `test_pages.py` (40): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown.
-- `test_auth.py` (30): логин, логаут, регистрация, роли, admin из окружения.
+## Тесты (92 passed)
+- `test_pages.py` (41): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown, теги reader.
+- `test_auth.py` (33): логин, логаут, регистрация, роли, admin из окружения, reader UI.
 - `test_users.py` (11): доступ, сортировка, смена роли, удаление.
 - `test_export.py` (7): структура ZIP, корневой index.md, zip-slip, доступ по ролям.
 
@@ -204,6 +204,12 @@
   11 тестов в `test_users.py`.
 - **README:** добавлены переменные окружения, раздел про пользователей, предпросмотр, экспорт и ссылки на Swagger/OpenAPI и `docs/API.md`.
 
+## Reader: корректная пустая выдача и запрет формы создания
+- `GET /pages/new` теперь возвращает 403 для reader — раньше форма открывалась, хотя POST всё равно был запрещён.
+- На `/pages` для reader при отсутствии public-страниц выводится «Пока нет публичных страниц», без ссылки «Создайте первую».
+- Для reader страница `/pages/tags` показывает только теги страниц с тегом `public`, не раскрывая теги приватных страниц.
+- 4 теста: `test_reader_cannot_open_create_form`, `test_reader_empty_list_message`, `test_reader_list_only_public`, `test_reader_tags_hide_non_public`.
+
 ## Спринт 4: Экспорт страниц
 - **`app/routers/export.py`:** `GET /export` (только admin) собирает ZIP со всеми страницами.
 - Сырой Markdown сохраняется в `.md`-файлы: `/docs/nlp` → `docs/nlp.md`, `/docs/nlp/api` → `docs/nlp/api.md`, корневая `/` → `index.md`.
@@ -213,9 +219,9 @@
 - **Документация:** добавлены `docs/API.md` (эндпоинты, роли, коды ответов, curl-примеры) и `docs/HARNESS.md` (схема Rules → Skills → контекст → проверки).
 
 ## Результат
-`pytest`: **88 passed** (40 страничных + 30 auth + 11 users + 7 export) — и в глобальном Python, и в `.venv`.
+`pytest`: **92 passed** (41 страничных + 33 auth + 11 users + 7 export) — и в глобальном Python, и в `.venv`.
 
 ## Что дальше
-- Отчёт по нормоконтролю: титульный лист, введение, 4 раздела, заключение, источники.
+- Отчёт по нормоконтролю: черновик — `docs/report/REPORT_DRAFT.md`; заполнить титульный лист, оформить по шаблону кафедры, добавить скриншоты, источники и подпись.
 - Скриншоты вызова навыков `add-wiki-endpoint` и `session-handoff` в GigaCode.
 - При необходимости: смена пароля/восстановление, тег `public` в форме редактирования.

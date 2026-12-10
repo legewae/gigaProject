@@ -462,6 +462,32 @@ class TestTags:
         assert "/pages/new" in response.text
 
     @pytest.mark.asyncio
+    async def test_reader_tags_hide_non_public(self, reader_client: AsyncClient):
+        """Reader не должен видеть теги страниц без тега public."""
+        from httpx import ASGITransport, AsyncClient
+        from app.main import app
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", follow_redirects=True) as admin:
+            await admin.post("/login", data={"username": "admin", "password": "admin"})
+            await admin.post("/pages/new", data={
+                "path": "/reader-tags-public",
+                "title": "Public Tagged",
+                "content": "Content",
+                "tags": "public, open-tag",
+            })
+            await admin.post("/pages/new", data={
+                "path": "/reader-tags-private",
+                "title": "Private Tagged",
+                "content": "Content",
+                "tags": "secret-tag",
+            })
+
+        response = await reader_client.get("/pages/tags")
+        assert response.status_code == 200
+        assert "open-tag" in response.text
+        assert "secret-tag" not in response.text
+
+    @pytest.mark.asyncio
     async def test_update_page_tags(self, auth_client: AsyncClient):
         """Изменение тегов страницы обновляет связи в БД, старые удаляются."""
         # Создаём страницу с тегами

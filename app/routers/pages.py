@@ -235,6 +235,12 @@ async def new_page_form(request: Request):
     if isinstance(current_user, RedirectResponse):
         return current_user
 
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для создания страницы",
+        )
+
     return request.app.state.templates.TemplateResponse(
         "edit.html",
         {
@@ -459,14 +465,32 @@ async def list_tags(request: Request):
 
     connection = get_connection()
     try:
-        cursor = connection.execute(
-            """SELECT t.id, t.name,
-                      COUNT(pt.page_id) AS page_count
-               FROM tags t
-               LEFT JOIN page_tags pt ON t.id = pt.tag_id
-               GROUP BY t.id
-               ORDER BY t.name ASC"""
-        )
+        if current_user["role"] == "reader":
+            # Reader видит только теги страниц с тегом public
+            cursor = connection.execute(
+                """SELECT t.id, t.name,
+                          COUNT(DISTINCT pt.page_id) AS page_count
+                   FROM tags t
+                   JOIN page_tags pt ON t.id = pt.tag_id
+                   JOIN pages p ON p.id = pt.page_id
+                   WHERE p.id IN (
+                       SELECT p2.id FROM pages p2
+                       JOIN page_tags pt2 ON p2.id = pt2.page_id
+                       JOIN tags t2 ON pt2.tag_id = t2.id
+                       WHERE t2.name = 'public'
+                   )
+                   GROUP BY t.id, t.name
+                   ORDER BY t.name ASC"""
+            )
+        else:
+            cursor = connection.execute(
+                """SELECT t.id, t.name,
+                          COUNT(pt.page_id) AS page_count
+                   FROM tags t
+                   LEFT JOIN page_tags pt ON t.id = pt.tag_id
+                   GROUP BY t.id
+                   ORDER BY t.name ASC"""
+            )
         tags = [dict(row) for row in cursor.fetchall()]
     finally:
         connection.close()

@@ -31,6 +31,12 @@
     </tbody>
 </table>
 {% else %}
-<p>Страниц пока нет. <a href="/pages/new">Создайте первую</a>.</p>
+    {% if current_tag %}
+    <p>Страниц с тегом «{{ current_tag }}» нет.</p>
+    {% elif current_user and current_user.role == 'reader' %}
+    <p>Пока нет публичных страниц. Страницы с тегом <code>public</code> появятся здесь, когда admin или editor их опубликует.</p>
+    {% else %}
+    <p>Страниц пока нет. <a href="/pages/new">Создайте первую</a>.</p>
+    {% endif %}
 {% endif %}
 {% endblock %}

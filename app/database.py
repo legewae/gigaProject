@@ -51,6 +51,29 @@ CREATE TABLE IF NOT EXISTS page_tags (
 );
 """
 
+# SQL для создания таблицы users
+CREATE_USERS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('admin', 'editor', 'reader')),
+    created_at TEXT NOT NULL
+);
+"""
+
+# SQL для создания таблицы sessions
+CREATE_SESSIONS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token TEXT UNIQUE NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+"""
+
 
 def get_connection() -> sqlite3.Connection:
     """
@@ -66,7 +89,7 @@ def get_connection() -> sqlite3.Connection:
 
 def init_db() -> None:
     """
-    Инициализирует базу данных: создаёт таблицы pages, tags, page_tags, если они не существуют.
+    Инициализирует базу данных: создаёт таблицы pages, tags, page_tags, users, sessions, если они не существуют.
     Вызывается один раз при запуске приложения.
     """
     connection = get_connection()
@@ -74,6 +97,8 @@ def init_db() -> None:
         connection.execute(CREATE_PAGES_TABLE_SQL)
         connection.execute(CREATE_TAGS_TABLE_SQL)
         connection.execute(CREATE_PAGE_TAGS_TABLE_SQL)
+        connection.execute(CREATE_USERS_TABLE_SQL)
+        connection.execute(CREATE_SESSIONS_TABLE_SQL)
         connection.commit()
     finally:
         connection.close()

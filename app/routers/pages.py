@@ -4,9 +4,10 @@ import markdown
 import nh3
 from datetime import datetime, timezone
 from fastapi import APIRouter, Form, HTTPException, Query, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.database import get_connection
+from app.auth import get_current_user
 
 router = APIRouter(prefix="/pages", tags=["pages"])
 
@@ -143,49 +144,104 @@ def build_tree(pages: list[dict]) -> list[dict]:
 
 # --- Роуты ---
 
-@router.get("/")
+@router.get("")
 async def list_pages(request: Request, tag: str = Query(default="")):
     """
     Отображает список всех страниц.
     Опциональная фильтрация по тегу через query-параметр ?tag=...
+    Для reader — только страницы с тегом public.
     """
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
     connection = get_connection()
     try:
         if tag and tag.strip():
             # Фильтрация по тегу: JOIN pages + page_tags + tags
-            cursor = connection.execute(
-                """SELECT DISTINCT p.path, p.title, p.created_at, p.updated_at
-                   FROM pages p
-                   JOIN page_tags pt ON p.id = pt.page_id
-                   JOIN tags t ON pt.tag_id = t.id
-                   WHERE t.name = ?
-                   ORDER BY p.path ASC""",
-                (tag.strip(),),
-            )
+            if current_user["role"] == "reader":
+                # Reader видит только страницы с тегом public, которые также имеют указанный тег
+                cursor = connection.execute(
+                    """SELECT DISTINCT p.path, p.title, p.created_at, p.updated_at
+                       FROM pages p
+                       JOIN page_tags pt ON p.id = pt.page_id
+                       JOIN tags t ON pt.tag_id = t.id
+                       WHERE t.name = ?
+                       AND p.id IN (
+                           SELECT p2.id FROM pages p2
+                           JOIN page_tags pt2 ON p2.id = pt2.page_id
+                           JOIN tags t2 ON pt2.tag_id = t2.id
+                           WHERE t2.name = 'public'
+                       )
+                       ORDER BY p.path ASC""",
+                    (tag.strip(),),
+                )
+            else:
+                cursor = connection.execute(
+                    """SELECT DISTINCT p.path, p.title, p.created_at, p.updated_at
+                       FROM pages p
+                       JOIN page_tags pt ON p.id = pt.page_id
+                       JOIN tags t ON pt.tag_id = t.id
+                       WHERE t.name = ?
+                       ORDER BY p.path ASC""",
+                    (tag.strip(),),
+                )
         else:
-            # Все страницы
-            cursor = connection.execute(
-                "SELECT path, title, created_at, updated_at FROM pages ORDER BY path ASC"
-            )
+            if current_user["role"] == "reader":
+                # Reader видит только страницы с тегом public
+                cursor = connection.execute(
+                    """SELECT DISTINCT p.path, p.title, p.created_at, p.updated_at
+                       FROM pages p
+                       JOIN page_tags pt ON p.id = pt.page_id
+                       JOIN tags t ON pt.tag_id = t.id
+                       WHERE t.name = 'public'
+                       ORDER BY p.path ASC"""
+                )
+            else:
+                # Все страницы
+                cursor = connection.execute(
+                    "SELECT path, title, created_at, updated_at FROM pages ORDER BY path ASC"
+                )
         pages = [dict(row) for row in cursor.fetchall()]
     finally:
         connection.close()
 
     return request.app.state.templates.TemplateResponse(
         "index.html",
-        {"request": request, "pages": pages, "current_tag": tag.strip() if tag.strip() else None}
+        {"request": request, "pages": pages, "current_tag": tag.strip() if tag.strip() else None, "current_user": current_user}
     )
+
+
+@router.post("/preview")
+async def preview_page(request: Request, content: str = Form(default="")):
+    """Предпросмотр Markdown без сохранения страницы. Только admin/editor."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для предпросмотра",
+        )
+
+    return HTMLResponse(render_markdown(content))
 
 
 @router.get("/new")
 async def new_page_form(request: Request):
-    """Форма создания новой страницы."""
+    """Форма создания новой страницы. Только для admin/editor."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
     return request.app.state.templates.TemplateResponse(
         "edit.html",
         {
             "request": request,
             "page": None,
             "title": "Создание страницы",
+            "current_user": current_user,
         }
     )
 
@@ -198,7 +254,17 @@ async def create_page(
     content: str = Form(...),
     tags: str = Form(default=""),
 ):
-    """Создаёт новую страницу. Контент сохраняется как сырой Markdown."""
+    """Создаёт новую страницу. Контент сохраняется как сырой Markdown. Только для admin/editor."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для создания страницы",
+        )
+
     # Нормализуем путь: добавляем ведущий слэш, убираем trailing слэш
     path = normalize_path(path)
 
@@ -236,7 +302,17 @@ async def create_page(
 
 @router.get("/{path:path}/edit")
 async def edit_page_form(request: Request, path: str):
-    """Форма редактирования существующей страницы."""
+    """Форма редактирования существующей страницы. Только для admin/editor."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для редактирования страницы",
+        )
+
     path = normalize_path(path)
     connection = get_connection()
     try:
@@ -245,6 +321,10 @@ async def edit_page_form(request: Request, path: str):
             (path,),
         )
         page = cursor.fetchone()
+        if page is not None:
+            page = dict(page)
+            # Подставляем текущие теги, чтобы сохранение формы их не потеряло
+            page["tags"] = ", ".join(get_page_tags(connection, page["id"]))
     finally:
         connection.close()
 
@@ -258,8 +338,9 @@ async def edit_page_form(request: Request, path: str):
         "edit.html",
         {
             "request": request,
-            "page": dict(page),
+            "page": page,
             "title": "Редактирование страницы",
+            "current_user": current_user,
         },
     )
 
@@ -273,7 +354,17 @@ async def update_page(
     content: str = Form(...),
     tags: str = Form(default=""),
 ):
-    """Обновляет существующую страницу. Контент сохраняется как сырой Markdown."""
+    """Обновляет существующую страницу. Контент сохраняется как сырой Markdown. Только для admin/editor."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для редактирования страницы",
+        )
+
     path = normalize_path(path)
     # Нормализуем новый путь
     new_path = normalize_path(new_path)
@@ -324,7 +415,17 @@ async def update_page(
 
 @router.post("/{path:path}/delete")
 async def delete_page(request: Request, path: str):
-    """Удаляет страницу."""
+    """Удаляет страницу. Только для admin/editor."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для удаления страницы",
+        )
+
     path = normalize_path(path)
     connection = get_connection()
     try:
@@ -352,6 +453,10 @@ async def delete_page(request: Request, path: str):
 @router.get("/tags")
 async def list_tags(request: Request):
     """Отображает список всех тегов с количеством страниц."""
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
     connection = get_connection()
     try:
         cursor = connection.execute(
@@ -368,7 +473,7 @@ async def list_tags(request: Request):
 
     return request.app.state.templates.TemplateResponse(
         "tags.html",
-        {"request": request, "tags": tags}
+        {"request": request, "tags": tags, "current_user": current_user}
     )
 
 
@@ -381,7 +486,18 @@ async def add_tag_to_page(
     """
     Добавляет страницу к тегу. Тег создаётся, если не существует.
     page_path передаётся как скрытое поле в форме.
+    Только для admin/editor.
     """
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
+    if current_user["role"] not in ("admin", "editor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав для изменения тегов",
+        )
+
     tag = tag_name.strip()
     if not tag:
         raise HTTPException(
@@ -438,7 +554,12 @@ async def add_tag_to_page(
 async def view_page(request: Request, path: str):
     """Отображает страницу по полному пути (включая иерархические).
     Рендерит Markdown в HTML с очисткой через nh3 перед передачей в шаблон.
+    Для reader — только страницы с тегом public (иначе 404).
     """
+    current_user = await get_current_user(request)
+    if isinstance(current_user, RedirectResponse):
+        return current_user
+
     path = normalize_path(path)
     connection = get_connection()
     try:
@@ -455,6 +576,16 @@ async def view_page(request: Request, path: str):
             )
 
         page_dict = dict(page)
+
+        # Для reader — проверка тега public
+        if current_user["role"] == "reader":
+            page_tags = get_page_tags(connection, page_dict["id"])
+            if "public" not in page_tags:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Страница не найдена"
+                )
+
         # Рендерим Markdown в HTML с XSS-очисткой
         page_dict["content"] = render_markdown(page_dict["content"])
 
@@ -466,5 +597,5 @@ async def view_page(request: Request, path: str):
 
     return request.app.state.templates.TemplateResponse(
         "page.html",
-        {"request": request, "page": page_dict},
+        {"request": request, "page": page_dict, "current_user": current_user},
     )

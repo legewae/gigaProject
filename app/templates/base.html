@@ -9,6 +9,7 @@
         nav { margin-bottom: 20px; padding: 10px; background: #f0f0f0; border-radius: 4px; }
         nav a { margin-right: 15px; text-decoration: none; color: #0366d6; }
         nav a:hover { text-decoration: underline; }
+        .user-info { float: right; margin-top: 5px; color: #666; }
         .actions { margin-top: 20px; padding-top: 15px; border-top: 1px solid #ddd; }
         .actions a, .actions button { margin-right: 10px; }
         button { cursor: pointer; padding: 5px 10px; }
@@ -24,9 +25,21 @@
 <body>
     <nav>
         <a href="/pages">Все страницы</a>
+        {% if current_user and current_user.role in ('admin', 'editor') %}
         <a href="/pages/new">Создать страницу</a>
+        {% endif %}
+        {% if current_user and current_user.role == 'admin' %}
+        <a href="/users">Пользователи</a>
+        {% endif %}
         <a href="/search">Поиск</a>
         <a href="/pages/tags">Теги</a>
+        {% if current_user %}
+        <div class="user-info">{{ current_user.username }} ({{ current_user.role }})
+            <form method="post" action="/logout" style="display: inline; margin-left: 5px;">
+                <button type="submit" style="background: none; border: none; padding: 0; color: #0366d6; cursor: pointer; font: inherit;">[Выход]</button>
+            </form>
+        </div>
+        {% endif %}
     </nav>
 
     {% macro render_tree(nodes, depth=0) %}

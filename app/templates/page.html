@@ -18,9 +18,11 @@
 {% endif %}
 
 <div class="actions">
+    {% if current_user and current_user.role in ('admin', 'editor') %}
     <a href="/pages{{ page.path }}/edit">Редактировать</a>
     <form method="post" action="/pages{{ page.path }}/delete" style="display: inline;">
         <button type="submit" onclick="return confirm('Удалить страницу?')">Удалить</button>
     </form>
+    {% endif %}
 </div>
 {% endblock %}

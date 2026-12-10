@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Вход — MiniWiki{% endblock %}
+
+{% block content %}
+<h1>Вход</h1>
+{% if error %}<p style="color:red">{{ error }}</p>{% endif %}
+<form method="post" action="/login">
+    <p>
+        <label for="username">Логин:</label><br>
+        <input type="text" id="username" name="username" required>
+    </p>
+    <p>
+        <label for="password">Пароль:</label><br>
+        <input type="password" id="password" name="password" required>
+    </p>
+    <p>
+        <button type="submit">Войти</button>
+    </p>
+</form>
+{% endblock %}

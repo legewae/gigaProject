@@ -7,3 +7,15 @@
 *.iml
 
 .venv/
+.env
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Локальная БД
+data/
+
+# Идея/инструменты
+.gigaide/

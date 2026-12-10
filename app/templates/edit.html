@@ -5,7 +5,7 @@
 {% block content %}
 <h1>{{ title }}</h1>
 {% if page %}
-<form method="post" action="/pages{{ page.path }}/edit">
+<form method="post" action="/pages{{ page.path }}/edit" id="page-form">
     <label for="path">Путь:</label><br>
     <input type="text" id="path" name="new_path" value="{{ page.path }}" required><br><br>
 
@@ -18,10 +18,13 @@
     <label for="tags">Теги (через запятую):</label><br>
     <input type="text" id="tags" name="tags" value="{{ page.tags if page.tags else '' }}"><br><br>
 
+    <button type="button" onclick="previewContent()">Предпросмотр</button>
+    <div id="preview" hidden style="border: 1px solid #ddd; padding: 10px; margin-top: 10px;"></div><br>
+
     <button type="submit">Сохранить</button>
 </form>
 {% else %}
-<form method="post" action="/pages/new">
+<form method="post" action="/pages/new" id="page-form">
     <label for="path">Путь:</label><br>
     <input type="text" id="path" name="path" value="/docs/example" required><br><br>
 
@@ -34,7 +37,35 @@
     <label for="tags">Теги (через запятую):</label><br>
     <input type="text" id="tags" name="tags" value=""><br><br>
 
+    <button type="button" onclick="previewContent()">Предпросмотр</button>
+    <div id="preview" hidden style="border: 1px solid #ddd; padding: 10px; margin-top: 10px;"></div><br>
+
     <button type="submit">Сохранить</button>
 </form>
 {% endif %}
+
+<script>
+async function previewContent() {
+    const form = document.getElementById('page-form');
+    const box = document.getElementById('preview');
+    if (!form || !box) return;
+
+    box.hidden = false;
+    box.textContent = 'Загрузка...';
+
+    try {
+        const response = await fetch('/pages/preview', {
+            method: 'POST',
+            body: new FormData(form),
+        });
+        if (!response.ok) {
+            box.textContent = 'Не удалось получить предпросмотр';
+            return;
+        }
+        box.innerHTML = await response.text();
+    } catch (error) {
+        box.textContent = 'Не удалось получить предпросмотр';
+    }
+}
+</script>
 {% endblock %}

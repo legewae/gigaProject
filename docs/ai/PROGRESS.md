@@ -73,8 +73,7 @@
 - Markdown-рендеринг: `**bold**` → `<strong>`, fenced code → `<pre><code>`
 
 ## Что дальше
-- Аутентификация и авторизация (argon2, роли: admin, editor, reader)
-- Экспорт страниц в `.md` (для admin)
+- Спринт 3: Аутентификация и авторизация (argon2, роли: admin, editor, reader)
 
 ---
 
@@ -133,3 +132,81 @@
 - `TestTags` (3): создание с тегами, список тегов, обновление тегов (удаление старых)
 - `TestTree` (3): иерархия, одна страница, пустое дерево
 - `TestTagFilter` (3): фильтрация по тегу, без фильтра все страницы, переход из /pages/tags
+
+---
+
+# Спринт 3: Аутентификация и авторизация
+
+## Статус: Завершён
+
+## Что сделано
+- **База данных:** добавлены таблицы `users` (id, username, password_hash, role, created_at) и `sessions` (id, user_id, token, expires_at, created_at)
+- **Аутентификация:**
+  - `GET/POST /login` — форма входа, проверка учётных данных, создание сессии, установка cookie (httponly, samesite=lax, max_age=86400)
+  - `POST /logout` — удаление сессии из БД, очистка cookie
+  - `GET/POST /register` — создание новых пользователей (только для admin)
+- **Пароли:** хэширование через `argon2-cffi` (PasswordHasher)
+- **Admin при старте:** `create_admin_if_not_exists()` — создаёт admin из переменных окружения `ADMIN_USERNAME`/`ADMIN_PASSWORD` (по умолчанию admin/admin)
+- **Авторизация:**
+  - `get_current_user()` — зависимость FastAPI, извлекает пользователя из cookie session_token, при отсутствии → RedirectResponse('/login', status_code=302)
+  - `require_role()` — фабрика зависимости для проверки роли
+- **Фильтрация по ролям:**
+  - Reader: видит только страницы с тегом `public` (список, поиск, просмотр)
+  - Reader при просмотре non-public страницы → 404 (не раскрываем существование)
+  - Неавторизованный → 302 на /login (не 401)
+  - Editor/Admin: полный доступ к CRUD
+  - Только Admin: регистрация новых пользователей
+- **Интерфейс:**
+  - Отображение текущего пользователя и роли в навбаре
+  - Кнопки «Создать», «Редактировать», «Удалить» только для editor/admin
+  - Созданы шаблоны `login.html`, `register.html`
+
+## Архитектурные решения
+- Cookie-сессии (token в БД) вместо JWT — проще логаут, одним запросом проверяется валидность
+- `RedirectResponse('/login', status_code=302)` вместо 401 для браузерных роутов — пользователь перенаправляется на форму входа
+- Reader non-public → 404 (не 403) — не раскрываем факт существования страницы
+- `VerifyMismatchError` из `argon2.exceptions` — правильное исключение для проверки пароля
+- Разделение фикстур: `client` (чистый), `auth_client` (автологин admin), `admin_client`, `editor_client`, `reader_client`
+- Старые 33 теста используют `auth_client` — backward compatibility
+- CSRF для MVP пропущен — cookie с `samesite="Lax"` даёт базовую защиту
+
+## Тесты (81 passed)
+- `test_pages.py` (40): CRUD, XSS, поиск, теги, дерево, предпросмотр Markdown.
+- `test_auth.py` (30): логин, логаут, регистрация, роли, admin из окружения.
+- `test_users.py` (11): доступ, сортировка, смена роли, удаление.
+
+## Исправления после прогона тестов
+- `app/routers/auth.py`: добавлен `import sqlite3` — повторная регистрация username теперь возвращает 409, а не падает с `NameError`.
+- `app/auth.py`: неавторизованный редирект теперь явно 302 (`status.HTTP_302_FOUND`), как зафиксировано в документации; раньше `RedirectResponse` по умолчанию отдавал 307.
+- `app/routers/pages.py`: список страниц объявлен как `@router.get("")` вместо `"/"`; `GET /pages` больше не делает лишний 307 на `/pages/` до проверки авторизации.
+- `tests/test_pages.py`: все обращения `client` заменены на `auth_client` — миграция фикстур была выполнена только в сигнатурах.
+- `tests/test_auth.py`: проверки редиректов переведены на `follow_redirects=False` и ожидание 303 для POST; для авторизованного reader ожидается 403, а не редирект на `/login`; `set-cookie` проверяется в ответе на POST `/login`.
+- В `.venv` добавлен `pytest-asyncio==0.23.8` — `pytest` из виртуального окружения теперь собирает тесты.
+
+## Дополнительные исправления (найдены при проверке)
+- `app/templates/base.html`: ссылка «Выход» заменена на POST-форму с кнопкой. `GET /logout` по-прежнему возвращает 405, потому что маршрут сознательно объявлен только для POST.
+- `app/templates/base.html`: для admin добавлена ссылка «Пользователи» на `/users`; создание пользователя — с этой страницы.
+- `app/routers/auth.py` (`register_form`): передаётся `current_user`, поэтому на странице регистрации отображается навбар с пользователем и выходом.
+- `app/routers/pages.py` (`edit_page_form`): форма редактирования теперь подгружает текущие теги через `get_page_tags()` и передаёт `current_user`. Раньше поле тегов было пустым, и сохранение формы без ручного ввода тегов удаляло все теги страницы.
+- `app/routers/pages.py` (`list_tags`): на `/pages/tags` передаётся `current_user`, поэтому в навбаре снова видны пользователь и ссылка «Создать страницу».
+- Добавлены регрессионные тесты: `test_logout_link_uses_post_form`, `test_edit_form_prefills_tags_and_user`, `test_tags_page_shows_current_user`, `test_admin_sees_users_link`.
+
+## Доработки после спринта 3 (долги)
+- **Предпросмотр Markdown:** `POST /pages/preview` (только admin/editor) рендерит контент через `render_markdown()` + `nh3` и возвращает HTML; в `edit.html` добавлены кнопка «Предпросмотр» и контейнер. 5 тестов в `TestPreview`.
+- **Admin из окружения:** `docker-compose.yml` пробрасывает `ADMIN_USERNAME`/`ADMIN_PASSWORD` (с дефолтами), добавлен `.env.example`, `.env` в `.gitignore`. Тест `test_admin_created_from_env` проверяет создание admin с паролем из env.
+- **Управление пользователями:** новый `app/routers/users.py` и `app/templates/users.html`:
+  - `GET /users` — список, сортировка admin → editor → reader, внутри роли по логину;
+  - `POST /users/{id}/role` — смена роли;
+  - `POST /users/{id}/delete` — удаление пользователя и его сессий;
+  - нельзя менять собственную роль и удалять себя;
+  - регистрация после создания редиректит на `/users`.
+  11 тестов в `test_users.py`.
+- **README:** добавлены переменные окружения, раздел про пользователей, предпросмотр и ссылки на Swagger/OpenAPI; убрано преждевременное обещание экспорта.
+
+## Результат
+`pytest`: **81 passed** (40 страничных + 30 auth + 11 users) — и в глобальном Python, и в `.venv`.
+
+## Что дальше
+- Спринт 4: Экспорт всех страниц в `.md` (только для admin)
+- Возможность установки тега public при создании/редактировании страницы
+- Смена пароля, восстановление пароля

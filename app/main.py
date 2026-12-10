@@ -10,6 +10,7 @@ from app.database import init_db, get_connection
 from app.routers.pages import router as pages_router, build_tree
 from app.routers.auth import router as auth_router
 from app.routers.users import router as users_router
+from app.routers.export import router as export_router
 
 
 def create_admin_if_not_exists():
@@ -102,6 +103,9 @@ app.include_router(auth_router)
 
 # Управление пользователями — только admin
 app.include_router(users_router)
+
+# Экспорт страниц — только admin
+app.include_router(export_router)
 
 
 @app.get("/search")

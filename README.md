@@ -47,9 +47,8 @@ Copy-Item .env.example .env
 - аутентификация и роли `admin`, `editor`, `reader`;
 - reader видит только страницы с тегом `public`;
 - поиск по заголовку и содержимому;
-- теги и дерево страниц.
-
-В разработке: экспорт всех страниц в `.md` с сохранением структуры каталогов (спринт 4).
+- теги и дерево страниц;
+- экспорт всех страниц в ZIP с `.md`-файлами, повторяющими структуру путей (только admin).
 
 ## Тесты
 
@@ -63,3 +62,13 @@ pytest
 
 - Swagger UI: http://localhost:8000/docs
 - OpenAPI JSON: http://localhost:8000/openapi.json
+
+Подробное описание эндпоинтов, ролей и кодов ответов — [docs/API.md](docs/API.md).
+
+## Документация
+
+- [docs/API.md](docs/API.md) — REST API.
+- [docs/HARNESS.md](docs/HARNESS.md) — схема харнесса: Rules → Skills → контекст → проверки.
+- [docs/ai/PROGRESS.md](docs/ai/PROGRESS.md) — что сделано и что дальше.
+- [docs/ai/DECISIONS.md](docs/ai/DECISIONS.md) — принятые решения.
+- [docs/ai/GOTCHAS.md](docs/ai/GOTCHAS.md) — грабли и обходы.
